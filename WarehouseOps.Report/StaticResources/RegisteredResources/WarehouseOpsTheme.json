@@ -1,0 +1,71 @@
+{
+  "name": "Warehouse Ops Demo",
+  "dataColors": [
+    "#1F4E79",
+    "#6FA8DC",
+    "#8A939C",
+    "#9DB9D5",
+    "#2E75B6",
+    "#BDD7EE",
+    "#44546A",
+    "#D0D6DC"
+  ],
+  "background": "#FFFFFF",
+  "foreground": "#252423",
+  "tableAccent": "#1F4E79",
+  "good": "#1E8E3E",
+  "neutral": "#F2A900",
+  "bad": "#D93025",
+  "maximum": "#1E8E3E",
+  "center": "#F2A900",
+  "minimum": "#D93025",
+  "textClasses": {
+    "callout": {
+      "fontSize": 26,
+      "fontFace": "Segoe UI Semibold",
+      "color": "#1F4E79"
+    },
+    "title": {
+      "fontSize": 12,
+      "fontFace": "Segoe UI Semibold",
+      "color": "#252423"
+    },
+    "header": {
+      "fontSize": 12,
+      "fontFace": "Segoe UI Semibold",
+      "color": "#252423"
+    },
+    "label": {
+      "fontSize": 10,
+      "fontFace": "Segoe UI",
+      "color": "#5F6B76"
+    }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "border": [
+          {
+            "show": false
+          }
+        ],
+        "dropShadow": [
+          {
+            "show": false
+          }
+        ],
+        "background": [
+          {
+            "show": true,
+            "color": {
+              "solid": {
+                "color": "#FFFFFF"
+              }
+            },
+            "transparency": 0
+          }
+        ]
+      }
+    }
+  }
+}

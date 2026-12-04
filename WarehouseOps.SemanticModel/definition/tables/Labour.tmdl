@@ -1,0 +1,44 @@
+/// Fact: labour hours and picks, one row per warehouse per working day. Used only for productivity (not reconcilable to order lines).
+table Labour
+
+	column Date
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Date
+
+	column 'Wh Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Wh Code
+
+	column 'Labour Hours'
+		dataType: double
+		isHidden
+		formatString: #,0.0
+		summarizeBy: sum
+		sourceColumn: Labour Hours
+
+	column Picks
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: Picks
+
+	partition Labour = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\raw\labour\labour_hours.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    TrimWhCode = Table.TransformColumns(PromoteHeaders, {{"Wh Code", Text.Trim, type text}}),
+				    // ISO dates and "." decimals: parse with an explicit en-US culture, never the machine locale
+				    SetTypes = Table.TransformColumnTypes(TrimWhCode, {{"Date", type date}, {"Labour Hours", type number}, {"Picks", Int64.Type}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

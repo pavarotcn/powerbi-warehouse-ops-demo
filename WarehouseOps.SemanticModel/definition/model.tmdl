@@ -1,0 +1,25 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+	annotation PBI_QueryOrder = ["DataFolder","Orders","Labour","Warehouse","Customer","Carrier","Short Reason","Holidays","Date","_Measures"]
+
+	annotation __PBI_TimeIntelligenceEnabled = 0
+
+	annotation PBIDesktopVersion = 2.159.1231.0 (26.10)
+
+ref table _Measures
+ref table Orders
+ref table Labour
+ref table 'Date'
+ref table Warehouse
+ref table Customer
+ref table Carrier
+ref table 'Short Reason'
+ref table Holidays
+

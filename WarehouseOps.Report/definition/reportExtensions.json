@@ -1,0 +1,156 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/reportExtension/1.0.0/schema.json",
+  "name": "extension",
+  "entities": [
+    {
+      "name": "_Measures",
+      "measures": [
+        {
+          "name": "SLA % value",
+          "dataType": "Double",
+          "formatString": "0.0",
+          "description": "SLA % x 100 without the % sign, so 24 months fit across the matrix. Same number as SLA %.",
+          "expression": "[SLA %] * 100",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "SLA %"
+              }
+            ]
+          }
+        },
+        {
+          "name": "SLA Below Target",
+          "dataType": "Double",
+          "formatString": "0.0%",
+          "description": "SLA % only for months more than 2 pp below the 95% target; used to mark the dip in red on the Overview trend.",
+          "expression": "VAR v = [SLA %]\nRETURN IF(NOT ISBLANK(v) && v < [SLA Target] - 0.02, v)",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "SLA %"
+              },
+              {
+                "entity": "_Measures",
+                "name": "SLA Target"
+              }
+            ]
+          }
+        },
+        {
+          "name": "SLA vs LY display",
+          "dataType": "Double",
+          "formatString": "\"▲ +\"0.0\" pp\";\"▼ −\"0.0\" pp\";0.0\" pp\"",
+          "description": "Same value as SLA vs LY (pp), shown with an arrow and a true minus sign.",
+          "expression": "[SLA vs LY (pp)]",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "SLA vs LY (pp)"
+              }
+            ]
+          }
+        },
+        {
+          "name": "SLA vs LY Colour",
+          "dataType": "Text",
+          "description": "Green when SLA is at or above last year, amber when up to 2 pp below, red when more than 2 pp below.",
+          "expression": "VAR d = [SLA vs LY (pp)]\nRETURN SWITCH(TRUE(), ISBLANK(d), BLANK(), d >= 0, \"#1E8E3E\", d >= -2, \"#F2A900\", \"#D93025\")",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "SLA vs LY (pp)"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Title Late by Reason",
+          "dataType": "Text",
+          "description": "Dynamic chart title showing the warehouse and ship month picked in the slicers.",
+          "expression": "VAR wh = SELECTEDVALUE(Warehouse[Warehouse Name], \"all warehouses\")\nVAR ym = SELECTEDVALUE('Date'[Year Month])\nVAR mth = IF(ISBLANK(ym), \"all months\", FORMAT(DATE(VALUE(LEFT(ym, 4)), VALUE(RIGHT(ym, 2)), 1), \"mmm-yyyy\"))\nRETURN \"Late orders by reason: \" & wh & \", \" & mth",
+          "references": {
+            "measures": []
+          }
+        },
+        {
+          "name": "Title Late by Carrier",
+          "dataType": "Text",
+          "description": "Dynamic chart title showing the warehouse and ship month picked in the slicers.",
+          "expression": "VAR wh = SELECTEDVALUE(Warehouse[Warehouse Name], \"all warehouses\")\nVAR ym = SELECTEDVALUE('Date'[Year Month])\nVAR mth = IF(ISBLANK(ym), \"all months\", FORMAT(DATE(VALUE(LEFT(ym, 4)), VALUE(RIGHT(ym, 2)), 1), \"mmm-yyyy\"))\nRETURN \"Late orders by carrier: \" & wh & \", \" & mth",
+          "references": {
+            "measures": []
+          }
+        },
+        {
+          "name": "PLH Month",
+          "dataType": "Double",
+          "formatString": "#,0.0",
+          "description": "Picks per Labour Hour for the calendar month, shown only on the month's last day so a date axis gets one point per month.",
+          "expression": "VAR D = MAX('Date'[Date])\nRETURN IF(D = EOMONTH(D, 0), CALCULATE([Picks per Labour Hour], DATESBETWEEN('Date'[Date], EOMONTH(D, -1) + 1, D)))",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "Picks per Labour Hour"
+              }
+            ]
+          }
+        },
+        {
+          "name": "SLA Target line",
+          "dataType": "Double",
+          "formatString": "0.0%",
+          "description": "SLA Target (95%) shown only where SLA % has a value, so the target line does not run into empty months.",
+          "expression": "IF(NOT ISBLANK([SLA %]), [SLA Target])",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "SLA %"
+              },
+              {
+                "entity": "_Measures",
+                "name": "SLA Target"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Orders (week)",
+          "dataType": "Integer",
+          "formatString": "#,0",
+          "description": "Orders received (by Order Date) in the 7 days ending on the date in context. Blank for a partial first or last week.",
+          "expression": "VAR D = MAX('Date'[Date])\nVAR LastData = CALCULATE(MAX(Orders[Order Date]), REMOVEFILTERS())\nVAR W = DATESINPERIOD('Date'[Date], D, -7, DAY)\nRETURN IF(COUNTROWS(W) = 7 && D <= LastData, CALCULATE([Orders], REMOVEFILTERS('Date'), W))",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "Orders"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Shipped (week)",
+          "dataType": "Integer",
+          "formatString": "#,0",
+          "description": "Orders shipped (by Ship Date) in the 7 days ending on the date in context. Blank for a partial first or last week.",
+          "expression": "VAR D = MAX('Date'[Date])\nVAR LastData = CALCULATE(MAX(Orders[Order Date]), REMOVEFILTERS())\nVAR W = DATESINPERIOD('Date'[Date], D, -7, DAY)\nRETURN IF(COUNTROWS(W) = 7 && D <= LastData, CALCULATE([Shipped Orders], REMOVEFILTERS('Date'), W))",
+          "references": {
+            "measures": [
+              {
+                "entity": "_Measures",
+                "name": "Shipped Orders"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

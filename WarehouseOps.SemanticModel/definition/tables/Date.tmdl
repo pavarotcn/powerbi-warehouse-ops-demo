@@ -1,0 +1,133 @@
+/// Dimension: calendar 2024-12-01 .. 2026-12-31 (marked as date table). Is Working Day = not Sunday and not a company holiday; Saturday is a working day.
+table 'Date'
+	dataCategory: Time
+
+	/// Calendar date (key). Orders join on Ship Date (active) and Order Date (inactive); Labour joins on Date.
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Date
+
+	/// Calendar year (fiscal year = calendar year).
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Year
+
+	/// Calendar quarter label Q1..Q4.
+	column 'Quarter'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Quarter
+
+	column 'Month No'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Month No
+
+	/// Short month name (Jan..Dec), sorted by Month No.
+	column 'Month Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Month Name
+		sortByColumn: 'Month No'
+
+	/// Year-month label yyyy-MM, sorted by Month Key.
+	column 'Year Month'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Year Month
+		sortByColumn: 'Month Key'
+
+	/// Year-month key yyyyMM (whole number).
+	column 'Month Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Month Key
+
+	/// Monday = 1 .. Sunday = 7.
+	column 'Weekday No'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Weekday No
+
+	/// Short day name (Mon..Sun), sorted by Weekday No.
+	column 'Day Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Day Name
+		sortByColumn: 'Weekday No'
+
+	/// Company holiday name; blank on normal days.
+	column 'Holiday Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Holiday Name
+
+	/// TRUE on a company holiday.
+	column 'Is Holiday'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: Is Holiday
+
+	/// TRUE when the day is not a Sunday and not in Holidays. Saturday counts as a working day.
+	column 'Is Working Day'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: Is Working Day
+
+	/// Sunday that ends the Monday-Sunday week containing the date.
+	column 'Week Ending'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Week Ending
+
+	/// TRUE for dates up to the data end (the last Order Date in Orders, 2026-11-30 in the demo data). Dates after it have no data yet.
+	column 'Has Data' = 'Date'[Date] <= MAX(Orders[Order Date])
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+
+	partition 'Date' = m
+		mode: import
+		source =
+				let
+				    StartDate = #date(2024, 12, 1),
+				    EndDate = #date(2026, 12, 31),
+				    DateList = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+				    DateTable = Table.FromList(DateList, Splitter.SplitByNothing(), type table [Date = date]),
+				    // Read company holidays from the Holidays query
+				    HolidayList = Table.SelectColumns(Holidays, {"Holiday Date", "Holiday Name"}),
+				    MergeHolidays = Table.NestedJoin(DateTable, {"Date"}, HolidayList, {"Holiday Date"}, "Holiday", JoinKind.LeftOuter),
+				    ExpandHoliday = Table.ExpandTableColumn(MergeHolidays, "Holiday", {"Holiday Name"}),
+				    SortByDate = Table.Sort(ExpandHoliday, {{"Date", Order.Ascending}}),
+				    AddYear = Table.AddColumn(SortByDate, "Year", each Date.Year([Date]), Int64.Type),
+				    AddQuarter = Table.AddColumn(AddYear, "Quarter", each "Q" & Text.From(Date.QuarterOfYear([Date])), type text),
+				    AddMonthNo = Table.AddColumn(AddQuarter, "Month No", each Date.Month([Date]), Int64.Type),
+				    AddMonthName = Table.AddColumn(AddMonthNo, "Month Name", each Date.ToText([Date], [Format = "MMM", Culture = "en-US"]), type text),
+				    AddYearMonth = Table.AddColumn(AddMonthName, "Year Month", each Date.ToText([Date], [Format = "yyyy-MM", Culture = "en-US"]), type text),
+				    AddMonthKey = Table.AddColumn(AddYearMonth, "Month Key", each Date.Year([Date]) * 100 + Date.Month([Date]), Int64.Type),
+				    AddWeekdayNo = Table.AddColumn(AddMonthKey, "Weekday No", each Date.DayOfWeek([Date], Day.Monday) + 1, Int64.Type),
+				    AddWeekEnding = Table.AddColumn(AddWeekdayNo, "Week Ending", each Date.EndOfWeek([Date], Day.Monday), type date),
+				    AddDayName = Table.AddColumn(AddWeekEnding, "Day Name", each Date.ToText([Date], [Format = "ddd", Culture = "en-US"]), type text),
+				    AddIsHoliday = Table.AddColumn(AddDayName, "Is Holiday", each [Holiday Name] <> null, type logical),
+				    // Working day = not Sunday (Weekday No 7) and not a company holiday; Saturday is a working day
+				    AddIsWorkingDay = Table.AddColumn(AddIsHoliday, "Is Working Day", each [Weekday No] <> 7 and not [Is Holiday], type logical),
+				    SetTypes = Table.TransformColumnTypes(AddIsWorkingDay, {{"Date", type date}, {"Holiday Name", type text}})
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

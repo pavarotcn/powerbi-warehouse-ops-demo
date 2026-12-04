@@ -1,0 +1,34 @@
+/// Dimension: one row per customer.
+table Customer
+
+	/// Customer code CUST-001..CUST-025 (key).
+	column 'Customer Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Customer Code
+
+	/// Customer display name (fictional).
+	column 'Customer Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Customer Name
+
+	/// Customer segment: Retail, Wholesale or E-commerce.
+	column Segment
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Segment
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\master\customers.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    SetTypes = Table.TransformColumnTypes(PromoteHeaders, {{"Customer Code", type text}, {"Customer Name", type text}, {"Segment", type text}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

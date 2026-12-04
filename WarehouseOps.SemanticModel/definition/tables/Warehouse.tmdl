@@ -1,0 +1,28 @@
+/// Dimension: one row per warehouse.
+table Warehouse
+
+	/// Warehouse code WH-A/WH-B/WH-C (key).
+	column 'Wh Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Wh Code
+
+	/// Warehouse display name (fictional DC name).
+	column 'Warehouse Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Warehouse Name
+
+	partition Warehouse = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\master\warehouses.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    SetTypes = Table.TransformColumnTypes(PromoteHeaders, {{"Wh Code", type text}, {"Warehouse Name", type text}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

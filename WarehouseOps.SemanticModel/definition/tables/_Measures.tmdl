@@ -1,0 +1,230 @@
+/// Home table for all model measures (no data).
+table _Measures
+
+	/// Count of orders by Order Date (uses the inactive Orders[Order Date] relationship via USERELATIONSHIP), after de-duplication. Not comparable month by month with Shipped Orders, which is counted by Ship Date.
+	measure Orders = CALCULATE(COUNTROWS(Orders), USERELATIONSHIP(Orders[Order Date], 'Date'[Date]))
+		formatString: #,0
+		displayFolder: 1 Volume
+
+	/// Count of shipped orders (Ship Date not blank), by Ship Date. Not comparable month by month with Orders, which is counted by Order Date (month-end orders ship in the next month).
+	measure 'Shipped Orders' = SUM(Orders[Is Shipped])
+		formatString: #,0
+		displayFolder: 1 Volume
+
+	/// Total units ordered, by Order Date (uses the inactive Order Date relationship). Not comparable month by month with Units Shipped, which is by Ship Date; use Unit Fill Rate % for a like-for-like ratio.
+	measure 'Units Ordered' = CALCULATE(SUM(Orders[Units Ordered]), USERELATIONSHIP(Orders[Order Date], 'Date'[Date]))
+		formatString: #,0
+		displayFolder: 1 Volume
+
+	/// Total units shipped, by Ship Date (active relationship). Unshipped orders carry 0 units. Not comparable month by month with Units Ordered, which is by Order Date.
+	measure 'Units Shipped' = SUM(Orders[Units Shipped])
+		formatString: #,0
+		displayFolder: 1 Volume
+
+	/// Unit fill rate on shipped orders, by Ship Date = Units Shipped / Units Ordered of the same shipped orders.
+	measure 'Unit Fill Rate %' = DIVIDE(SUM(Orders[Units Shipped]), CALCULATE(SUM(Orders[Units Ordered]), Orders[Is Shipped] = 1))
+		formatString: 0.0%
+		displayFolder: 1 Volume
+
+	/// Shipped orders with Ship Date <= Promised Date, by Ship Date.
+	measure 'On-time Orders' = SUM(Orders[OnTime Flag])
+		formatString: #,0
+		displayFolder: 2 SLA
+
+	/// Shipped orders with Ship Date > Promised Date, by Ship Date. Unshipped orders are not late (they are backlog).
+	measure 'Late Orders' = SUM(Orders[Late Flag])
+		formatString: #,0
+		displayFolder: 2 SLA
+
+	/// Late orders whose Short Reason is "Carrier late", by Ship Date.
+	measure 'Carrier-late Orders' = CALCULATE([Late Orders], 'Short Reason'[Short Reason] = "Carrier late")
+		formatString: #,0
+		displayFolder: 2 SLA
+
+	/// Share of late orders whose Short Reason is "Carrier late" = Carrier-late Orders / Late Orders.
+	measure 'Carrier-late Share' = DIVIDE([Carrier-late Orders], [Late Orders])
+		formatString: 0.0%
+		displayFolder: 2 SLA
+
+	/// OTIF orders: shipped, on time and Units Shipped = Units Ordered, by Ship Date.
+	measure 'OTIF Orders' = SUM(Orders[OTIF Flag])
+		formatString: #,0
+		displayFolder: 2 SLA
+
+	/// SLA % = On-time Orders / Shipped Orders, attributed to the Ship Date month.
+	measure 'SLA %' = DIVIDE([On-time Orders], [Shipped Orders])
+		formatString: 0.0%
+		displayFolder: 2 SLA
+
+	/// OTIF % = OTIF Orders / Shipped Orders, attributed to the Ship Date month.
+	measure 'OTIF %' = DIVIDE([OTIF Orders], [Shipped Orders])
+		formatString: 0.0%
+		displayFolder: 2 SLA
+
+	/// SLA target: 95% of shipped orders on time.
+	measure 'SLA Target' = 0.95
+		formatString: 0.0%
+		displayFolder: 2 SLA
+
+	/// Hex colour for conditional formatting, compared on SLA % rounded to 0.1% (as displayed): green when >= target, amber when within 2 pp below target, red otherwise; blank when no shipped orders.
+	measure 'SLA Status Colour' =
+			VAR Sla = ROUND([SLA %], 3)
+			VAR Target = [SLA Target]
+			RETURN
+			    SWITCH(
+			        TRUE(),
+			        ISBLANK([SLA %]), BLANK(),
+			        Sla >= Target, "#1E8E3E",
+			        Sla >= Target - 0.02, "#F2A900",
+			        "#D93025"
+			    )
+		displayFolder: 2 SLA
+
+	/// SLA % month-to-date. The date context is first capped at Data End Date, so with no date filter it returns the month-to-date of the last month with data. Blank for periods that start after the data end.
+	measure 'SLA % MTD' =
+			VAR DataEnd = [Data End Date]
+			RETURN
+			    IF(
+			        MIN('Date'[Date]) <= DataEnd,
+			        CALCULATE(
+			            CALCULATE([SLA %], DATESMTD('Date'[Date])),
+			            KEEPFILTERS('Date'[Date] <= DataEnd)
+			        )
+			    )
+		formatString: 0.0%
+		displayFolder: 3 Time Intelligence
+
+	/// SLA % year-to-date (calendar year, Ship Date calendar). The date context is first capped at Data End Date. Blank for periods that start after the data end.
+	measure 'SLA % YTD' =
+			VAR DataEnd = [Data End Date]
+			RETURN
+			    IF(
+			        MIN('Date'[Date]) <= DataEnd,
+			        CALCULATE(
+			            CALCULATE([SLA %], DATESYTD('Date'[Date])),
+			            KEEPFILTERS('Date'[Date] <= DataEnd)
+			        )
+			    )
+		formatString: 0.0%
+		displayFolder: 3 Time Intelligence
+
+	/// SLA % for the same period last year (SAMEPERIODLASTYEAR over the dates in context capped at Data End Date). Blank unless the last-year period has the same number of dates as this year's (so partial years, Q4 2025, the grand total and months before Dec 2025 are blank).
+	measure 'SLA % LY' =
+			VAR DataEnd = [Data End Date]
+			VAR TYDates = FILTER(VALUES('Date'[Date]), 'Date'[Date] <= DataEnd)
+			VAR LYDates = CALCULATETABLE(SAMEPERIODLASTYEAR('Date'[Date]), TYDates)
+			RETURN
+			    IF(
+			        NOT ISEMPTY(TYDates) && COUNTROWS(LYDates) = COUNTROWS(TYDates),
+			        CALCULATE([SLA %], REMOVEFILTERS('Date'), LYDates)
+			    )
+		formatString: 0.0%
+		displayFolder: 3 Time Intelligence
+
+	/// SLA % minus SLA % LY, in percentage points (e.g. -16.2 = 16.2 pp below last year). Blank if either side is blank.
+	measure 'SLA vs LY (pp)' =
+			VAR Sla = [SLA %]
+			VAR SlaLY = [SLA % LY]
+			RETURN
+			    IF(NOT ISBLANK(Sla) && NOT ISBLANK(SlaLY), (Sla - SlaLY) * 100)
+		formatString: +0.0" pp";-0.0" pp";0.0" pp"
+		displayFolder: 3 Time Intelligence
+
+	/// Orders (by Order Date) for the same period last year (SAMEPERIODLASTYEAR over the dates in context capped at Data End Date). Blank unless the last-year period has the same number of dates as this year's (so partial years, Q4 2025, the grand total and months before Dec 2025 are blank).
+	measure 'Orders LY' =
+			VAR DataEnd = [Data End Date]
+			VAR TYDates = FILTER(VALUES('Date'[Date]), 'Date'[Date] <= DataEnd)
+			VAR LYDates = CALCULATETABLE(SAMEPERIODLASTYEAR('Date'[Date]), TYDates)
+			RETURN
+			    IF(
+			        NOT ISEMPTY(TYDates) && COUNTROWS(LYDates) = COUNTROWS(TYDates),
+			        CALCULATE([Orders], REMOVEFILTERS('Date'), LYDates)
+			    )
+		formatString: #,0
+		displayFolder: 3 Time Intelligence
+
+	/// Growth of Orders vs the same period last year = (Orders - Orders LY) / Orders LY, with this year capped at Data End Date. Blank whenever Orders LY is blank.
+	measure 'Orders vs LY %' =
+			VAR DataEnd = [Data End Date]
+			VAR OrdersLY = [Orders LY]
+			VAR OrdersTY = CALCULATE([Orders], KEEPFILTERS('Date'[Date] <= DataEnd))
+			RETURN
+			    IF(NOT ISBLANK(OrdersLY), DIVIDE(OrdersTY - OrdersLY, OrdersLY))
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: 3 Time Intelligence
+
+	/// Snapshot: open orders at the end of the LAST date in context D (capped at Data End Date): Order Date <= D and (Ship Date blank or Ship Date > D). On a month or year it shows the closing backlog, not an average. Works on a single day; keeps warehouse/customer/carrier filters. Blank for periods after the data end.
+	measure Backlog =
+			VAR DataEnd = [Data End Date]
+			VAR D = MIN(MAX('Date'[Date]), DataEnd)
+			RETURN
+			    IF(
+			        MIN('Date'[Date]) <= DataEnd,
+			        CALCULATE(
+			            COUNTROWS(Orders),
+			            REMOVEFILTERS('Date'),
+			            Orders[Order Date] <= D,
+			            ISBLANK(Orders[Ship Date]) || Orders[Ship Date] > D
+			        )
+			    )
+		formatString: #,0
+		displayFolder: 4 Backlog
+
+	/// Average of the daily Backlog snapshot over the 7 calendar days ending on the last date in context (capped at Data End Date); days with no open orders count as 0. Ignores month/year filters on the Date table so the first days of a month look back into the previous month. Blank for periods after the data end.
+	measure 'Backlog 7-day Avg' =
+			VAR DataEnd = [Data End Date]
+			VAR LastDay = MIN(MAX('Date'[Date]), DataEnd)
+			RETURN
+			    IF(
+			        MIN('Date'[Date]) <= DataEnd,
+			        CALCULATE(
+			            AVERAGEX(VALUES('Date'[Date]), COALESCE([Backlog], 0)),
+			            DATESINPERIOD('Date'[Date], LastDay, -7, DAY)
+			        )
+			    )
+		formatString: #,0.0
+		displayFolder: 4 Backlog
+
+	/// Average of the daily Backlog snapshot over all calendar dates in context up to Data End Date; days with no open orders count as 0. Use for a month or year average (Backlog itself is the closing snapshot).
+	measure 'Backlog Avg (period)' =
+			VAR DataEnd = [Data End Date]
+			RETURN
+			    AVERAGEX(
+			        FILTER(VALUES('Date'[Date]), 'Date'[Date] <= DataEnd),
+			        COALESCE([Backlog], 0)
+			    )
+		formatString: #,0.0
+		displayFolder: 4 Backlog
+
+	/// Total pick lines from the labour file.
+	measure Picks = SUM(Labour[Picks])
+		formatString: #,0
+		displayFolder: 5 Productivity
+
+	/// Total labour hours from the labour file.
+	measure 'Labour Hours' = SUM(Labour[Labour Hours])
+		formatString: #,0.0
+		displayFolder: 5 Productivity
+
+	/// Picks per labour hour = sum(Picks) / sum(Labour Hours) over the selected period and warehouse.
+	measure 'Picks per Labour Hour' = DIVIDE([Picks], [Labour Hours])
+		formatString: #,0.0
+		displayFolder: 5 Productivity
+
+	/// Last date with data (= last Order Date in Orders; 2026-11-30 in the demo data), read from 'Date'[Has Data]. Every time-intelligence and backlog measure caps its dates here, so empty future dates never distort totals.
+	measure 'Data End Date' = CALCULATE(MAX('Date'[Date]), REMOVEFILTERS('Date'), 'Date'[Has Data] = TRUE())
+		formatString: yyyy-mm-dd
+		displayFolder: 6 Helpers
+
+	column Placeholder
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Placeholder
+
+	partition _Measures = m
+		mode: import
+		source = #table(type table [Placeholder = text], {})
+
+	annotation PBI_ResultType = Table
+

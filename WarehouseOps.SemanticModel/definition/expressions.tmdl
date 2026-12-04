@@ -1,0 +1,5 @@
+/// Root folder of the CSV data (contains raw\ and master\). Placeholder path; point it at your local copy of the repo's data folder.
+expression DataFolder = "C:\warehouse-ops-demo\data" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+	annotation PBI_ResultType = Text
+

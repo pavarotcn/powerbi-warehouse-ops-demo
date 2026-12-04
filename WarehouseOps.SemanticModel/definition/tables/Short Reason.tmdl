@@ -1,0 +1,27 @@
+/// Dimension: reason for a late or short-shipped order.
+table 'Short Reason'
+
+	/// Reason for a late or short shipment (key): Carrier late, Stock short, Picking backlog, Address issue, System downtime.
+	column 'Short Reason'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Short Reason
+
+	/// Reason group: External, Supply, Internal or Customer.
+	column 'Reason Group'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Reason Group
+
+	partition 'Short Reason' = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\master\short_reasons.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    SetTypes = Table.TransformColumnTypes(PromoteHeaders, {{"Short Reason", type text}, {"Reason Group", type text}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

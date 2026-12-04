@@ -1,0 +1,33 @@
+relationship Orders_ShipDate_Date
+	fromColumn: Orders.'Ship Date'
+	toColumn: 'Date'.Date
+
+relationship Orders_OrderDate_Date
+	isActive: false
+	fromColumn: Orders.'Order Date'
+	toColumn: 'Date'.Date
+
+relationship Orders_Warehouse
+	fromColumn: Orders.'Wh Code'
+	toColumn: Warehouse.'Wh Code'
+
+relationship Orders_Customer
+	fromColumn: Orders.'Customer Code'
+	toColumn: Customer.'Customer Code'
+
+relationship Orders_Carrier
+	fromColumn: Orders.'Carrier Code'
+	toColumn: Carrier.'Carrier Code'
+
+relationship Orders_ShortReason
+	fromColumn: Orders.'Short Reason'
+	toColumn: 'Short Reason'.'Short Reason'
+
+relationship Labour_Date
+	fromColumn: Labour.Date
+	toColumn: 'Date'.Date
+
+relationship Labour_Warehouse
+	fromColumn: Labour.'Wh Code'
+	toColumn: Warehouse.'Wh Code'
+

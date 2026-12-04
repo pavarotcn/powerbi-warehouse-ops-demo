@@ -1,0 +1,8 @@
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.pbix
+_backups/
+JOB_CARD.md
+*.zip
+.venv/
+__pycache__/

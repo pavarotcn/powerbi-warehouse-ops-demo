@@ -1,0 +1,27 @@
+/// Dimension: one row per carrier.
+table Carrier
+
+	/// Carrier code CAR-P..CAR-S (key). Left visible on purpose: the SLA story names CAR-Q.
+	column 'Carrier Code'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Carrier Code
+
+	/// Carrier display name (fictional).
+	column 'Carrier Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Carrier Name
+
+	partition Carrier = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\master\carriers.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    SetTypes = Table.TransformColumnTypes(PromoteHeaders, {{"Carrier Code", type text}, {"Carrier Name", type text}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

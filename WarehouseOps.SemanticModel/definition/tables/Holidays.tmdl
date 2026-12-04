@@ -1,0 +1,27 @@
+/// Company holidays (non-working days). Read by the Date table's Is Working Day flag; no relationship.
+table Holidays
+	isHidden
+
+	column 'Holiday Date'
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Holiday Date
+
+	column 'Holiday Name'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Holiday Name
+
+	partition Holidays = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(Text.TrimEnd(DataFolder, {"\", "/"}) & "\master\holidays.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    PromoteHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    SetTypes = Table.TransformColumnTypes(PromoteHeaders, {{"Holiday Date", type date}, {"Holiday Name", type text}}, "en-US")
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+

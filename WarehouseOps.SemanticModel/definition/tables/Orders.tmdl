@@ -1,0 +1,186 @@
+/// Fact: one row per customer order (after de-duplication on Order No), combined from all per-warehouse monthly CSV exports.
+table Orders
+
+	/// Order number, unique after de-duplication.
+	column 'Order No'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Order No
+
+	/// Canonical warehouse code (WH-A / WH-B / WH-C). Key to Warehouse.
+	column 'Wh Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Wh Code
+
+	/// Customer code, trimmed. Key to Customer.
+	column 'Customer Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Customer Code
+
+	/// Date the order was placed. Inactive relationship to Date (use USERELATIONSHIP).
+	column 'Order Date'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Order Date
+
+	/// Order Date + 2 working days (supplied by source).
+	column 'Promised Date'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Promised Date
+
+	/// Date the order shipped; blank = not shipped yet. Active relationship to Date (SLA is counted by ship month).
+	column 'Ship Date'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: Ship Date
+
+	/// Carrier code. Key to Carrier.
+	column 'Carrier Code'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Carrier Code
+
+	/// Units ordered on the order line. Belongs to the Order Date (see measure Units Ordered).
+	column 'Units Ordered'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: Units Ordered
+
+	/// Units shipped; 0 when not shipped. Belongs to the Ship Date (see measure Units Shipped).
+	column 'Units Shipped'
+		dataType: int64
+		isHidden
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: Units Shipped
+
+	/// Reason for a late or short shipment; blank otherwise. Key to Short Reason.
+	column 'Short Reason'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Short Reason
+
+	/// Name of the CSV file the row came from (lineage). Its first 4 characters are the canonical warehouse code.
+	column 'Source File'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Source File
+
+	/// 1 if Ship Date is not blank.
+	column 'Is Shipped'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: sum
+		sourceColumn: Is Shipped
+
+	/// 1 if shipped and Ship Date <= Promised Date.
+	column 'OnTime Flag'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: sum
+		sourceColumn: OnTime Flag
+
+	/// 1 if shipped and Ship Date > Promised Date.
+	column 'Late Flag'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: sum
+		sourceColumn: Late Flag
+
+	/// 1 if shipped, on time and Units Shipped = Units Ordered.
+	column 'OTIF Flag'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: sum
+		sourceColumn: OTIF Flag
+
+	/// Ship month key as text yyyy-MM; blank when not shipped.
+	column 'Ship Month'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Ship Month
+
+	partition Orders = m
+		mode: import
+		source =
+				let
+				    // 1. Combine every CSV directly in data\raw\orders (top folder only, no sub-folders)
+				    OrdersFolder = Text.TrimEnd(DataFolder, {"\", "/"}) & "\raw\orders",
+				    Source = Folder.Contents(OrdersFolder),
+				    CsvFiles = Table.SelectRows(Source, each Text.Lower([Extension]) = ".csv"),
+				    RawColumns = {"Order No", "Wh Code", "Customer Code", "Order Date", "Promised Date", "Ship Date", "Carrier Code", "Units Ordered", "Units Shipped", "Short Reason"},
+				    // Encoding 65001 (UTF-8) strips the BOM some files carry, so the first header stays "Order No".
+				    // SelectColumns with MissingField.Error: a renamed or missing header fails the refresh loudly.
+				    ParseFile = (content as binary) as table =>
+				        Table.SelectColumns(
+				            Table.PromoteHeaders(Csv.Document(content, [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]), [PromoteAllScalars = true]),
+				            RawColumns,
+				            MissingField.Error
+				        ),
+				    ParseCsv = Table.AddColumn(CsvFiles, "Data", each ParseFile([Content])),
+				    KeepFileAndData = Table.SelectColumns(ParseCsv, {"Name", "Data"}),
+				    RenameSourceFile = Table.RenameColumns(KeepFileAndData, {{"Name", "Source File"}}),
+				    ExpandRows = Table.ExpandTableColumn(RenameSourceFile, "Data", RawColumns),
+				    // 2. Clean text: trim keys and Short Reason; Wh Code variants (" WH-B ", "whb", "WH_B") -> canonical "WH-B"
+				    TrimText = Table.TransformColumns(ExpandRows, {{"Order No", Text.Trim, type text}, {"Customer Code", Text.Trim, type text}, {"Carrier Code", Text.Trim, type text}, {"Short Reason", Text.Trim, type text}}),
+				    CleanWhCode = Table.TransformColumns(TrimText, {{"Wh Code", each "WH-" & Text.End(Text.Upper(Text.Remove(Text.Trim(_), {"-", "_", " "})), 1), type text}}),
+				    // The file name carries the canonical warehouse code; it decides the date format
+				    AddFileWhCode = Table.AddColumn(CleanWhCode, "File Wh Code", each Text.Start([Source File], 4), type text),
+				    ValidWhCodes = {"WH-A", "WH-B", "WH-C"},
+				    BadWhRows = Table.SelectRows(AddFileWhCode, each not List.Contains(ValidWhCodes, [File Wh Code]) or [Wh Code] <> [File Wh Code]),
+				    // Stop the refresh if any file name is not WH-A/B/C or any row's cleaned Wh Code disagrees with its file
+				    CheckWhCode = if Table.IsEmpty(BadWhRows) then AddFileWhCode
+				        else error Error.Record("Unexpected Wh Code", "File name or row Wh Code is not WH-A/WH-B/WH-C or they disagree", Table.FirstN(BadWhRows, 5)),
+				    BlankToNull = Table.ReplaceValue(CheckWhCode, "", null, Replacer.ReplaceValue, {"Ship Date", "Short Reason"}),
+				    // 3. Parse dates with an explicit format per warehouse file (WH-A dd/MM/yyyy, WH-B and WH-C ISO yyyy-MM-dd)
+				    ParseWhDate = (value as nullable text, wh as text) as nullable date =>
+				        if value = null or Text.Trim(value) = "" then null
+				        else if wh = "WH-A" then Date.FromText(Text.Trim(value), [Format = "dd/MM/yyyy", Culture = "en-GB"])
+				        else if wh = "WH-B" or wh = "WH-C" then Date.FromText(Text.Trim(value), [Format = "yyyy-MM-dd", Culture = "en-US"])
+				        else error Error.Record("Unknown warehouse date format", wh),
+				    AddOrderDate = Table.AddColumn(BlankToNull, "Order Date (parsed)", each ParseWhDate([Order Date], [File Wh Code]), type date),
+				    AddPromisedDate = Table.AddColumn(AddOrderDate, "Promised Date (parsed)", each ParseWhDate([Promised Date], [File Wh Code]), type date),
+				    AddShipDate = Table.AddColumn(AddPromisedDate, "Ship Date (parsed)", each ParseWhDate([Ship Date], [File Wh Code]), type nullable date),
+				    RemoveRawDates = Table.RemoveColumns(AddShipDate, {"Order Date", "Promised Date", "Ship Date", "File Wh Code"}),
+				    RenameDates = Table.RenameColumns(RemoveRawDates, {{"Order Date (parsed)", "Order Date"}, {"Promised Date (parsed)", "Promised Date"}, {"Ship Date (parsed)", "Ship Date"}}),
+				    // 4. Units: "1,200" text -> 1200 whole number
+				    ParseUnits = (value as nullable text) as nullable number =>
+				        if value = null or Text.Trim(value) = "" then null
+				        else Int64.From(Text.Remove(value, {",", " "}), "en-US"),
+				    TypedUnits = Table.TransformColumns(RenameDates, {{"Units Ordered", ParseUnits, Int64.Type}, {"Units Shipped", ParseUnits, Int64.Type}}),
+				    // 5. Remove the re-exported duplicate rows (dedupe key = Order No)
+				    RemoveDuplicates = Table.Distinct(TypedUnits, {"Order No"}),
+				    // 6. Business-rule flags (data contract section 3)
+				    AddIsShipped = Table.AddColumn(RemoveDuplicates, "Is Shipped", each if [Ship Date] <> null then 1 else 0, Int64.Type),
+				    AddOnTimeFlag = Table.AddColumn(AddIsShipped, "OnTime Flag", each if [Ship Date] <> null and [Ship Date] <= [Promised Date] then 1 else 0, Int64.Type),
+				    AddLateFlag = Table.AddColumn(AddOnTimeFlag, "Late Flag", each if [Ship Date] <> null and [Ship Date] > [Promised Date] then 1 else 0, Int64.Type),
+				    AddOTIFFlag = Table.AddColumn(AddLateFlag, "OTIF Flag", each if [OnTime Flag] = 1 and [Units Shipped] = [Units Ordered] then 1 else 0, Int64.Type),
+				    AddShipMonth = Table.AddColumn(AddOTIFFlag, "Ship Month", each if [Ship Date] = null then null else Date.ToText([Ship Date], [Format = "yyyy-MM", Culture = "en-US"]), type nullable text),
+				    ReorderColumns = Table.ReorderColumns(AddShipMonth, {"Order No", "Wh Code", "Customer Code", "Order Date", "Promised Date", "Ship Date", "Carrier Code", "Units Ordered", "Units Shipped", "Short Reason", "Source File", "Is Shipped", "OnTime Flag", "Late Flag", "OTIF Flag", "Ship Month"}),
+				    SetTypes = Table.TransformColumnTypes(ReorderColumns, {{"Order No", type text}, {"Wh Code", type text}, {"Customer Code", type text}, {"Carrier Code", type text}, {"Short Reason", type text}, {"Source File", type text}})
+				in
+				    SetTypes
+
+	annotation PBI_ResultType = Table
+
